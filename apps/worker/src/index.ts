@@ -100,11 +100,26 @@ app.post('/equipe', auth, h(async (req, res) => {
   let senha: string | undefined
   if (!userId) {
     senha = crypto.randomBytes(6).toString('base64url') + 'A1!'
-    const { data, error } = await sb.auth.admin.createUser({ email: mail, password: senha, email_confirm: true, user_metadata: { nome } })
+    const { data, error } = await sb.auth.admin.createUser({ email: mail, password: senha, email_confirm: true, user_metadata: { nome, senha_temporaria: true } })
     if (error) return res.status(400).json({ erro: error.message })
     userId = data.user.id
   }
   const { error } = await sb.from('studio_membros').upsert({ user_id: userId, nome, email: mail, papel: papel || 'social', ativo: true })
+  if (error) return res.status(400).json({ erro: error.message })
+  res.json({ ok: true, senha_temporaria: senha })
+}))
+
+app.post('/equipe/:id/senha', auth, h(async (req, res) => {
+  if (!['admin', 'gestor'].includes(req.papel!)) return res.status(403).json({ erro: 'Só administradores' })
+  const uid = req.params.id!
+  if (uid === req.userId) return res.status(400).json({ erro: 'Para trocar a sua senha, use Minha conta' })
+  const { data: m } = await sb.from('studio_membros').select('user_id').eq('user_id', uid).maybeSingle()
+  if (!m) return res.status(404).json({ erro: 'Pessoa não faz parte da equipe do Studio' })
+  const senha = crypto.randomBytes(6).toString('base64url') + 'A1!'
+  const { data: u } = await sb.auth.admin.getUserById(uid)
+  const { error } = await sb.auth.admin.updateUserById(uid, {
+    password: senha, user_metadata: { ...(u.user?.user_metadata ?? {}), senha_temporaria: true },
+  })
   if (error) return res.status(400).json({ erro: error.message })
   res.json({ ok: true, senha_temporaria: senha })
 }))

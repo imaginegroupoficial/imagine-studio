@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
-import { Copy, Plus, Users } from 'lucide-react'
+import { Copy, KeyRound, Plus, Users } from 'lucide-react'
 import { useDemandas, useConteudos, useMembros } from '@/hooks/queries'
 import { useAuth } from '@/hooks/useAuth'
 import { api, supabase } from '@/lib/supabase'
@@ -17,6 +17,17 @@ export default function Equipe() {
   const admin = membro?.papel === 'admin' || membro?.papel === 'gestor'
   const qc = useQueryClient()
   const [convidar, setConvidar] = useState(false)
+  const [novaSenha, setNovaSenha] = useState<{ email: string; senha: string } | null>(null)
+  const [gerando, setGerando] = useState<string | null>(null)
+
+  async function gerarSenha(uid: string, nome: string, email: string) {
+    if (!confirm(`Gerar uma nova senha para ${nome}? A senha atual deixa de funcionar.`)) return
+    setGerando(uid)
+    try {
+      const r = await api<{ senha_temporaria: string }>(`/equipe/${uid}/senha`, { method: 'POST' })
+      setNovaSenha({ email, senha: r.senha_temporaria })
+    } catch (e) { toast.error((e as Error).message) } finally { setGerando(null) }
+  }
 
   async function upd(uid: string, patch: Record<string, unknown>) {
     const { error } = await supabase.from('studio_membros').update(patch).eq('user_id', uid)
@@ -51,6 +62,9 @@ export default function Equipe() {
                     {PAPEIS.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
                   </Select>
                   <Switch checked={m.ativo} onChange={(v) => upd(m.user_id, { ativo: v })} label="Ativo" />
+                  <Button size="icon" variant="ghost" title="Gerar nova senha" loading={gerando === m.user_id} onClick={() => gerarSenha(m.user_id, m.nome, m.email)}>
+                    {gerando !== m.user_id && <KeyRound className="h-4 w-4" />}
+                  </Button>
                 </div>
               )}
             </Card>
@@ -58,6 +72,7 @@ export default function Equipe() {
         })}
       </div>
       {convidar && <Convidar onClose={() => setConvidar(false)} />}
+      {novaSenha && <AcessoCriado email={novaSenha.email} senha={novaSenha.senha} titulo="Nova senha gerada" onClose={() => setNovaSenha(null)} />}
       {!membros?.length && <Card className="p-10 text-center text-ink-muted"><Users className="mx-auto mb-3 h-8 w-8" />Nenhum membro</Card>}
     </>
   )
@@ -78,16 +93,7 @@ function Convidar({ onClose }: { onClose: () => void }) {
       if (r.senha_temporaria) setSenha(r.senha_temporaria); else { toast.success('Pessoa adicionada'); onClose() }
     } catch (e) { toast.error((e as Error).message) } finally { setEnviando(false) }
   }
-  if (senha) {
-    return (
-      <Dialog open onOpenChange={(v) => !v && onClose()} title="Acesso criado" description="Envie estes dados para a pessoa. Ela pode trocar a senha depois pelo “Esqueci minha senha”.">
-        <div className="space-y-2 rounded-xl border border-line bg-surface-2 p-4 font-mono text-sm">
-          <div>{location.origin}</div><div>{email}</div><div>{senha}</div>
-        </div>
-        <Button className="mt-4 w-full" variant="secondary" onClick={() => { navigator.clipboard.writeText(`Imagine Studio\n${location.origin}\nE-mail: ${email}\nSenha: ${senha}`); toast.success('Copiado') }}><Copy className="h-4 w-4" />Copiar acesso</Button>
-      </Dialog>
-    )
-  }
+  if (senha) return <AcessoCriado email={email} senha={senha} titulo="Acesso criado" onClose={onClose} />
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()} title="Adicionar pessoa à equipe" description="Se o e-mail já tiver conta no banco da Imagine, ela só ganha acesso ao Studio."
       footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={enviar} loading={enviando} disabled={!nome || !email}>Adicionar</Button></>}>
@@ -95,6 +101,22 @@ function Convidar({ onClose }: { onClose: () => void }) {
         <Field label="Nome"><Input value={nome} onChange={(e) => setNome(e.target.value)} /></Field>
         <Field label="E-mail"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         <Field label="Função"><Select value={papel} onChange={(e) => setPapel(e.target.value as Papel)}>{PAPEIS.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}</Select></Field>
+      </div>
+    </Dialog>
+  )
+}
+
+function AcessoCriado({ email, senha, titulo, onClose }: { email: string; senha: string; titulo: string; onClose: () => void }) {
+  const texto = `Imagine Studio\n${location.origin}\nE-mail: ${email}\nSenha temporária: ${senha}\n\nNo primeiro acesso, defina sua senha em Minha conta.`
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()} title={titulo}
+      description="Esta senha aparece só agora. Copie e envie para a pessoa; ao entrar, o Studio pede para ela definir a própria senha.">
+      <div className="space-y-2 rounded-xl border border-line bg-surface-2 p-4 font-mono text-sm">
+        <div>{location.origin}</div><div>{email}</div><div>{senha}</div>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <Button variant="secondary" onClick={() => { navigator.clipboard.writeText(texto); toast.success('Copiado') }}><Copy className="h-4 w-4" />Copiar</Button>
+        <Button onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank')}>WhatsApp</Button>
       </div>
     </Dialog>
   )

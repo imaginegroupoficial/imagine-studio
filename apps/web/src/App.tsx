@@ -19,6 +19,7 @@ const PerfilDetalhe = lazy(() => import('./pages/PerfilDetalhe'))
 const Equipe = lazy(() => import('./pages/Equipe'))
 const Grade = lazy(() => import('./pages/Grade'))
 const AprovarPublico = lazy(() => import('./pages/AprovarPublico'))
+const MinhaConta = lazy(() => import('./pages/MinhaConta'))
 
 function Protegido({ children }: { children: React.ReactNode }) {
   const { session, carregando, semAcesso } = useAuth()
@@ -48,6 +49,7 @@ export default function App() {
           <Route path="perfis" element={<Perfis />} />
           <Route path="perfis/:id" element={<PerfilDetalhe />} />
           <Route path="equipe" element={<Equipe />} />
+          <Route path="minha-conta" element={<MinhaConta />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
