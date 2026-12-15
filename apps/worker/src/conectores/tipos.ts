@@ -61,7 +61,7 @@ export interface PostColetado {
 export interface Conector {
   rede: string
   urlAutorizacao(state: string): string
-  trocarCodigo(code: string): Promise<Tokens & { external_id: string }>
+  trocarCodigo(code: string): Promise<Tokens & { external_id: string; contas?: string[] }>
   renovarToken(t: Tokens): Promise<Tokens>
   perfil(t: Tokens, externalId: string): Promise<PerfilRede>
   publicar(t: Tokens, externalId: string, p: PedidoPublicacao): Promise<ResultadoPublicacao>

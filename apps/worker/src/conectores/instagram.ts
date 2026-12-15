@@ -1,15 +1,23 @@
 /**
- * Conector Instagram: "Instagram API with Instagram Login" (graph.instagram.com).
- * Não exige página do Facebook. Conta precisa ser profissional (Business ou Creator).
- * Permissões: instagram_business_basic, instagram_business_content_publish,
- *             instagram_business_manage_insights, instagram_business_manage_comments
+ * Conector Instagram. Dois modos (env IG_LOGIN_MODE):
+ *
+ * - "unificado" (padrão, obrigatório para apps novos): "API setup with Unified login".
+ *   Login pelo Instagram ou Facebook com config_id, token de System User do Business Integration,
+ *   chamadas em graph.facebook.com e IDs vindos de /me/assigned_instagram_accounts.
+ *   Usa META_APP_ID / META_APP_SECRET (do app, não os do Instagram).
+ *
+ * - "instagram": "API setup with Instagram login" (apps antigos), graph.instagram.com,
+ *   tokens de 60 dias renovados pelo worker. Usa INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET.
+ *
+ * Publicação, insights e comentários usam os mesmos endpoints nos dois modos, só muda o host.
  */
 import { env } from '../env.js'
 import {
   ErroRede, type Conector, type MetricaDiaria, type PedidoPublicacao, type PerfilRede, type PostColetado, type Tokens,
 } from './tipos.js'
 
-const GRAPH = () => `https://graph.instagram.com/${env.igApiVersion}`
+const UNIFICADO = () => env.igLoginMode !== 'instagram'
+const GRAPH = () => UNIFICADO() ? `https://graph.facebook.com/${env.igApiVersion}` : `https://graph.instagram.com/${env.igApiVersion}`
 const ESCOPOS = [
   'instagram_business_basic',
   'instagram_business_content_publish',
@@ -71,6 +79,12 @@ export const instagram: Conector = {
   rede: 'instagram',
 
   urlAutorizacao(state) {
+    if (UNIFICADO()) {
+      return `https://www.facebook.com/${env.igApiVersion}/dialog/oauth?${qs({
+        client_id: env.metaAppId, redirect_uri: env.igRedirect, config_id: env.igConfigId,
+        response_type: 'code', override_default_response_type: true, state,
+      })}`
+    }
     return `https://www.instagram.com/oauth/authorize?${qs({
       enable_fb_login: 0, force_authentication: 1, client_id: env.igAppId, redirect_uri: env.igRedirect,
       response_type: 'code', scope: ESCOPOS.join(','), state,
@@ -78,6 +92,19 @@ export const instagram: Conector = {
   },
 
   async trocarCodigo(code) {
+    if (UNIFICADO()) {
+      const r = await chamar<{ access_token: string; expires_in?: number }>(
+        `https://graph.facebook.com/${env.igApiVersion}/oauth/access_token?${qs({ client_id: env.metaAppId, client_secret: env.metaAppSecret, redirect_uri: env.igRedirect, code })}`,
+      )
+      const contas = await chamar<{ data: { id: string }[] }>(`${GRAPH()}/me/assigned_instagram_accounts?${qs({ access_token: r.access_token })}`)
+      const ids = (contas.data ?? []).map((c) => String(c.id))
+      if (!ids.length) throw new ErroRede('Nenhuma conta do Instagram foi compartilhada no login')
+      return {
+        access_token: r.access_token,
+        expira_em: r.expires_in ? new Date(Date.now() + r.expires_in * 1000) : null,
+        escopos: [], external_id: ids[0]!, contas: ids,
+      }
+    }
     const curto = await chamar<{ access_token: string; user_id: number | string; permissions?: string[] | string }>(
       'https://api.instagram.com/oauth/access_token',
       { method: 'POST', body: new URLSearchParams({ client_id: env.igAppId, client_secret: env.igAppSecret, grant_type: 'authorization_code', redirect_uri: env.igRedirect, code: code.replace(/#_$/, '') }) },
@@ -90,13 +117,25 @@ export const instagram: Conector = {
   },
 
   async renovarToken(t) {
+    if (UNIFICADO()) {
+      // Token de System User do Business Integration: a validade é definida na configuração do login.
+      // Se vencer, a conta fica "expirada" e alguém reconecta pelo Studio.
+      throw new ErroRede('Token do login unificado vencendo: reconecte a conta no Studio', true)
+    }
     const r = await chamar<{ access_token: string; expires_in: number }>(
       `https://graph.instagram.com/refresh_access_token?${qs({ grant_type: 'ig_refresh_token', access_token: t.access_token })}`,
     )
     return { access_token: r.access_token, expira_em: new Date(Date.now() + r.expires_in * 1000), escopos: t.escopos }
   },
 
-  async perfil(t): Promise<PerfilRede> {
+  async perfil(t, externalId): Promise<PerfilRede> {
+    if (UNIFICADO()) {
+      const r = await chamar<any>(`${GRAPH()}/${externalId}?${qs({ fields: 'id,username,name,profile_picture_url,followers_count,media_count', access_token: t.access_token })}`)
+      return {
+        external_id: String(r.id), username: r.username, nome_exibicao: r.name ?? null,
+        avatar_url: r.profile_picture_url ?? null, tipo_conta: null, seguidores: r.followers_count ?? null,
+      }
+    }
     const r = await chamar<any>(`${GRAPH()}/me?${qs({ fields: 'user_id,username,name,account_type,profile_picture_url,followers_count,media_count', access_token: t.access_token })}`)
     return {
       external_id: String(r.user_id ?? r.id), username: r.username, nome_exibicao: r.name ?? null,

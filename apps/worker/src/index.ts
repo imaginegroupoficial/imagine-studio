@@ -41,7 +41,7 @@ app.get('/saude', async (_req, res) => {
 app.get('/oauth/instagram/inicio', auth, h(async (req, res) => {
   const perfilId = String(req.query.perfil_id ?? '')
   if (!perfilId) return res.status(400).json({ erro: 'perfil_id obrigatório' })
-  if (!env.igAppId) return res.status(500).json({ erro: 'INSTAGRAM_APP_ID não configurado no worker' })
+  if (env.igLoginMode === 'instagram' ? !env.igAppId : !(env.metaAppId && env.igConfigId)) return res.status(500).json({ erro: 'App da Meta não configurado no .env do worker' })
   const state = assinarState({ perfil_id: perfilId, user_id: req.userId! })
   res.json({ url: conector('instagram').urlAutorizacao(state) })
 }))
@@ -54,18 +54,21 @@ app.get('/oauth/instagram/callback', async (req, res) => {
     perfilId = st.perfil_id!
     const ig = conector('instagram')
     const tokens = await ig.trocarCodigo(String(req.query.code ?? ''))
-    const perfil = await ig.perfil(tokens, tokens.external_id)
-    if (perfil.tipo_conta && !['BUSINESS', 'MEDIA_CREATOR', 'CREATOR'].includes(perfil.tipo_conta)) {
-      throw new Error('A conta precisa ser profissional (Empresa ou Criador de conteúdo)')
+    const ids = tokens.contas?.length ? tokens.contas : [tokens.external_id]
+    for (const igId of ids) {
+      const perfil = await ig.perfil(tokens, igId)
+      if (perfil.tipo_conta && !['BUSINESS', 'MEDIA_CREATOR', 'CREATOR'].includes(perfil.tipo_conta)) {
+        throw new Error('A conta precisa ser profissional (Empresa ou Criador de conteúdo)')
+      }
+      const { data: conta, error } = await sb.from('studio_contas_sociais').upsert({
+        perfil_id: perfilId, rede: 'instagram', external_id: perfil.external_id, username: perfil.username,
+        nome_exibicao: perfil.nome_exibicao, avatar_url: perfil.avatar_url, tipo_conta: perfil.tipo_conta,
+        seguidores: perfil.seguidores, status: 'conectada', ultimo_erro: null,
+      }, { onConflict: 'rede,external_id' }).select().single()
+      if (error) throw new Error(error.message)
+      await salvarTokens(conta.id, tokens)
+      sincronizarConta(conta.id, { dias: 30, publico: true }).catch((e) => console.error('[sync inicial]', e.message))
     }
-    const { data: conta, error } = await sb.from('studio_contas_sociais').upsert({
-      perfil_id: perfilId, rede: 'instagram', external_id: perfil.external_id, username: perfil.username,
-      nome_exibicao: perfil.nome_exibicao, avatar_url: perfil.avatar_url, tipo_conta: perfil.tipo_conta,
-      seguidores: perfil.seguidores, status: 'conectada', ultimo_erro: null,
-    }, { onConflict: 'rede,external_id' }).select().single()
-    if (error) throw new Error(error.message)
-    await salvarTokens(conta.id, tokens)
-    sincronizarConta(conta.id, { dias: 30, publico: true }).catch((e) => console.error('[sync inicial]', e.message))
     res.redirect(`${env.appUrl}/perfis/${perfilId}?conectado=1`)
   } catch (e) {
     console.error('[oauth]', (e as Error).message)

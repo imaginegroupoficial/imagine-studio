@@ -64,11 +64,16 @@ Mídias ficam no bucket público `studio-midias` (o Instagram baixa a mídia pel
 
 ## App da Meta (Instagram)
 
-1. developers.facebook.com → Criar app → tipo Empresa
-2. Adicionar o produto **Instagram** → "API do Instagram com login do Instagram"
-3. Em "Configurar login comercial do Instagram", cadastrar o redirect: `https://studio-api.imaginegroup.com.br/oauth/instagram/callback`
-4. Copiar o **App ID do Instagram** e o **App Secret do Instagram** para o `.env`
-5. Em modo de desenvolvimento, adicionar as contas dos artistas como **testadoras do Instagram** (cada conta aceita o convite em Configurações → Apps e sites). Assim funciona sem passar pela revisão da Meta, desde que as contas sejam da própria Imagine
+Apps criados agora usam o **API setup with Unified login** (`IG_LOGIN_MODE=unificado`). O app precisa pertencer a um portfólio empresarial (o da Imagine).
+
+1. developers.facebook.com → Meus apps → Criar app, vinculado ao portfólio empresarial da Imagine
+2. Caso de uso: **Gerenciar mensagens e conteúdo no Instagram** → Personalizar → aba **API setup with Unified login**
+3. Permissões: `instagram_basic`, `instagram_content_publish`, `instagram_manage_comments`, `instagram_manage_insights`
+4. Passo 1 da aba: criar a configuração com o redirect `https://studio-api.imaginegroup.com.br/oauth/instagram/callback`, copiar a Login URL e pegar o `config_id` dela para `IG_LOGIN_CONFIG_ID`
+5. Configurações do app → Básico: copiar o ID do app e a chave secreta para `META_APP_ID` e `META_APP_SECRET`
+6. Funções do app → adicionar as contas dos artistas como **Testadores do Instagram** (cada conta aceita o convite no Instagram em Configurações → Apps e sites). Em modo de desenvolvimento funciona sem revisão da Meta
+
+Se o app for antigo e tiver o **API setup with Instagram login**, use `IG_LOGIN_MODE=instagram` com `INSTAGRAM_APP_ID` e `INSTAGRAM_APP_SECRET`.
 
 ## Adicionar uma rede nova
 
@@ -76,4 +81,3 @@ Mídias ficam no bucket público `studio-midias` (o Instagram baixa a mídia pel
 2. Registrar em `conectores/index.ts`
 3. Marcar `disponivel: true` e definir os formatos em `apps/web/src/redes/registry.ts`
 4. (opcional) Componente de preview em `components/preview`
-# imagine-studio
