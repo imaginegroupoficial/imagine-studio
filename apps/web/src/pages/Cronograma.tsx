@@ -73,7 +73,18 @@ export default function Cronograma() {
   const [fim, setFim] = useState(format(endOfMonth(proximo), 'yyyy-MM-dd'))
   const [freq, setFreq] = useState<Partial<Record<Formato, number>>>({ reels: 3, carrossel: 2, post: 1, story: 0 })
   const [dias, setDias] = useState<string[]>(['seg', 'ter', 'qua', 'qui', 'sex', 'sab'])
-  const [horarios, setHorarios] = useState<Record<string, string[]>>({})
+  // texto livre digitado em cada dia; os horários válidos são extraídos dele
+  const [textoHorarios, setTextoHorarios] = useState<Record<string, string>>({})
+  const horarios = useMemo(() => {
+    const out: Record<string, string[]> = {}
+    Object.entries(textoHorarios).forEach(([dia, txt]) => {
+      out[dia] = txt.split(/[,;\s]+/).map((h) => h.trim().replace(/h$/i, ':00').replace(/^(\d{1,2})$/, '$1:00'))
+        .filter((h) => /^([01]?\d|2[0-3]):[0-5]\d$/.test(h))
+        .map((h) => h.padStart(5, '0'))
+        .sort()
+    })
+    return out
+  }, [textoHorarios])
   const [linhasSel, setLinhasSel] = useState<string[]>([])
   const [salvarPadrao, setSalvarPadrao] = useState(true)
   const [removidas, setRemovidas] = useState<Set<string>>(new Set())
@@ -82,7 +93,7 @@ export default function Cronograma() {
   useEffect(() => {
     if (!perfil) return
     if (Object.keys(perfil.frequencia ?? {}).length) setFreq(perfil.frequencia)
-    if (Object.keys(perfil.horarios ?? {}).length) { setHorarios(perfil.horarios); setDias(Object.keys(perfil.horarios).filter((k) => perfil.horarios[k]?.length)) }
+    if (Object.keys(perfil.horarios ?? {}).length) { setTextoHorarios(Object.fromEntries(Object.entries(perfil.horarios).map(([k, v]) => [k, (v ?? []).join(', ')]))); setDias(Object.keys(perfil.horarios).filter((k) => perfil.horarios[k]?.length)) }
   }, [perfil?.id])
   useEffect(() => { setLinhasSel(linhas?.map((l) => l.id) ?? []) }, [linhas])
 
@@ -184,8 +195,9 @@ export default function Cronograma() {
                     <button type="button" onClick={() => setDias(on ? dias.filter((x) => x !== d.id) : [...dias, d.id])}
                       className={cn('w-14 rounded-lg py-1.5 text-xs font-bold transition', on ? 'bg-brand text-white' : 'bg-surface-3 text-ink-faint')}>{d.nome}</button>
                     <Input disabled={!on} className="h-9" placeholder="12:00, 19:00"
-                      value={(horarios[d.id] ?? []).join(', ')}
-                      onChange={(e) => setHorarios({ ...horarios, [d.id]: e.target.value.split(',').map((s) => s.trim()).filter((s) => /^\d{1,2}:\d{2}$/.test(s)) })} />
+                      value={textoHorarios[d.id] ?? ''}
+                      onChange={(e) => setTextoHorarios({ ...textoHorarios, [d.id]: e.target.value })}
+                      onBlur={() => horarios[d.id]?.length && setTextoHorarios({ ...textoHorarios, [d.id]: horarios[d.id]!.join(', ') })} />
                   </div>
                 )
               })}
